@@ -1,4 +1,4 @@
-import { Sun, Moon, Bot, Clock, Info, Github, History, Star, Loader2 } from 'lucide-react'
+import { Sun, Moon, Bot, Clock, Info, Github, History, Star, Loader2, Sparkles } from 'lucide-react'
 import { formatDateTime } from '../utils/formatDate'
 import type { TimeRange } from '../hooks/useNewsData'
 import { Analytics } from '../utils/analytics'
@@ -13,6 +13,8 @@ interface HeaderProps {
   onShowSources?: () => void
   onShowHistory?: () => void
   onShowFavorites?: () => void
+  onShowAiSettings?: () => void
+  aiConfigured?: boolean
   timeRange: TimeRange
   onTimeRangeChange: (range: TimeRange) => void
   isSwitching?: boolean
@@ -26,6 +28,8 @@ export function Header({
   onShowSources,
   onShowHistory,
   onShowFavorites,
+  onShowAiSettings,
+  aiConfigured = false,
   timeRange,
   onTimeRangeChange,
   isSwitching = false
@@ -121,6 +125,20 @@ export function Header({
                 )}
               </div>
             )}
+            <button
+              onClick={() => onShowAiSettings?.()}
+              className="relative btn btn-ghost p-1.5 sm:p-2 rounded-lg"
+              title={aiConfigured ? 'AI 翻译接口设置（已配置）' : 'AI 翻译接口设置'}
+            >
+              <Sparkles
+                className={`w-4 h-4 sm:w-5 sm:h-5 ${
+                  aiConfigured ? 'text-primary-500 dark:text-primary-400' : ''
+                }`}
+              />
+              {aiConfigured && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+              )}
+            </button>
             <button
               onClick={() => {
                 Analytics.trackFavorites()

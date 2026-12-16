@@ -1,6 +1,7 @@
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
+import fs from 'fs'
 
 const repositoryName = process.env.GITHUB_REPOSITORY?.split('/')[1]
 const pagesBase = repositoryName?.endsWith('.github.io')
@@ -192,9 +193,106 @@ function extractArticleLite(html: string, url: string) {
 }
 
 function articleExtractPlugin(): Plugin {
+  const dataDir = path.resolve(__dirname, '../data')
+
   return {
     name: 'local-article-extract-api',
     configureServer(server) {
+      // Serve ../data/*.json at /data/* without exposing the whole parent repo as publicDir
+      // (Setting publicDir to '..' causes root node_modules/vite/.../env.mjs to be served raw without __DEFINES__ replacement!)
+      server.middlewares.use('/data', (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          next()
+          return
+        }
+        try {
+          const reqUrl = new URL(req.url || '/', 'http://localhost')
+          const relPath = decodeURIComponent(reqUrl.pathname).replace(/^\/+/, '')
+          if (!relPath || relPath.includes('..')) {
+            next()
+            return
+          }
+          const fullPath = path.resolve(dataDir, relPath)
+          if (!fullPath.startsWith(dataDir + path.sep) || !fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+            next()
+            return
+          }
+          res.setHeader('Content-Type', fullPath.endsWith('.json') ? 'application/json; charset=utf-8' : 'application/octet-stream')
+          fs.createReadStream(fullPath).pipe(res)
+        } catch {
+          next()
+        }
+      })
+
+      server.middlewares.use('/api/ai-proxy', async (req, res) => {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8')
+        if (req.method !== 'POST') {
+          res.statusCode = 405
+          res.end(JSON.stringify({ error: 'Method not allowed' }))
+          return
+        }
+
+        try {
+          const chunks: Buffer[] = []
+          for await (const chunk of req) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+          }
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as {
+            endpoint?: string
+            apiKey?: string
+            payload?: unknown
+          }
+
+          const endpoint = (body.endpoint || '').trim()
+          const apiKey = (body.apiKey || '').trim()
+          if (!endpoint || !apiKey || !body.payload) {
+            res.statusCode = 400
+            res.end(JSON.stringify({ error: 'Missing endpoint, apiKey, or payload' }))
+            return
+          }
+
+          let parsed: URL
+          try {
+            parsed = new URL(endpoint)
+          } catch {
+            res.statusCode = 400
+            res.end(JSON.stringify({ error: 'Invalid API endpoint URL' }))
+            return
+          }
+
+          if (!['http:', 'https:'].includes(parsed.protocol) || isBlockedHost(parsed.hostname)) {
+            res.statusCode = 403
+            res.end(JSON.stringify({ error: 'API endpoint host not allowed' }))
+            return
+          }
+
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), 45000)
+
+          const upstream = await fetch(parsed.toString(), {
+            method: 'POST',
+            signal: controller.signal,
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify(body.payload),
+          })
+          clearTimeout(timer)
+
+          const text = await upstream.text()
+          res.statusCode = upstream.status
+          res.end(text)
+        } catch (err) {
+          res.statusCode = 502
+          res.end(
+            JSON.stringify({
+              error: err instanceof Error ? err.message : 'AI 代理请求失败',
+            })
+          )
+        }
+      })
+
       server.middlewares.use('/api/extract', async (req, res) => {
         res.setHeader('Content-Type', 'application/json; charset=utf-8')
         try {
@@ -268,7 +366,7 @@ export default defineConfig({
       allow: ['..']
     }
   },
-  publicDir: path.resolve(__dirname, '../'),
+  publicDir: false,
   build: {
     outDir: 'dist',
     assetsDir: 'assets',

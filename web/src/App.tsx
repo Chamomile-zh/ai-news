@@ -8,19 +8,28 @@ import { ReadingHistoryModal } from './components/ReadingHistoryModal'
 import { FavoritesModal } from './components/FavoritesModal'
 import { SwitchingOverlay } from './components/SwitchingOverlay'
 import { ArticleReaderDrawer } from './components/ArticleReaderDrawer'
+import { AiSettingsModal } from './components/AiSettingsModal'
 import { useTheme } from './hooks/useTheme'
 import { useNewsData } from './hooks/useNewsData'
 import { useVisitedLinks } from './hooks/useVisitedLinks'
 import { useFavorites } from './hooks/useFavorites'
 import { useArticleReader } from './hooks/useArticleReader'
+import { useAiSettings } from './hooks/useAiSettings'
 
 function App() {
   const { theme, toggleTheme } = useTheme()
   const [showSourceModal, setShowSourceModal] = useState(false)
   const [showHistoryModal, setShowHistoryModal] = useState(false)
   const [showFavoritesModal, setShowFavoritesModal] = useState(false)
+  const [showAiSettingsModal, setShowAiSettingsModal] = useState(false)
   const { visitedLinks, markAsVisited, clearAll } = useVisitedLinks()
   const { favorites, toggleFavorite, removeFavorite, clearAll: clearAllFavorites, isFavorite } = useFavorites()
+  const {
+    settings: aiSettings,
+    updateSettings: updateAiSettings,
+    resetSettings: resetAiSettings,
+    isConfigured: aiConfigured,
+  } = useAiSettings()
   const {
     activeItem,
     article,
@@ -64,6 +73,8 @@ function App() {
         onShowSources={() => setShowSourceModal(true)}
         onShowHistory={() => setShowHistoryModal(true)}
         onShowFavorites={() => setShowFavoritesModal(true)}
+        onShowAiSettings={() => setShowAiSettingsModal(true)}
+        aiConfigured={aiConfigured}
         timeRange={timeRange}
         onTimeRangeChange={setTimeRange}
         isSwitching={isSwitching}
@@ -145,6 +156,17 @@ function App() {
         onToggleFavorite={toggleFavorite}
         onRetry={retryLiveExtract}
         onClose={closeArticle}
+        aiSettings={aiSettings}
+        aiConfigured={aiConfigured}
+        onOpenAiSettings={() => setShowAiSettingsModal(true)}
+      />
+
+      <AiSettingsModal
+        isOpen={showAiSettingsModal}
+        onClose={() => setShowAiSettingsModal(false)}
+        settings={aiSettings}
+        onSave={updateAiSettings}
+        onReset={resetAiSettings}
       />
     </div>
   )
