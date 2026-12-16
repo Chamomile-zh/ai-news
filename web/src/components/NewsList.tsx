@@ -16,9 +16,10 @@ interface NewsListProps {
   onVisit: (url: string, title?: string) => void
   isFavorite?: (url: string) => boolean
   onToggleFavorite?: (url: string, title: string) => void
+  onOpenArticle?: (item: NewsItem) => void
 }
 
-export function NewsList({ items, loading, error, hasMore, onLoadMore, visitedLinks, onVisit, isFavorite, onToggleFavorite }: NewsListProps) {
+export function NewsList({ items, loading, error, hasMore, onLoadMore, visitedLinks, onVisit, isFavorite, onToggleFavorite, onOpenArticle }: NewsListProps) {
   const isVisited = (url: string) => url in visitedLinks
   const visitedCount = Object.keys(visitedLinks).length
 
@@ -57,6 +58,7 @@ export function NewsList({ items, loading, error, hasMore, onLoadMore, visitedLi
           isFavorite={isFavorite?.(item.url)}
           onVisit={onVisit}
           onToggleFavorite={onToggleFavorite}
+          onOpenArticle={onOpenArticle}
         />
       ))}
       

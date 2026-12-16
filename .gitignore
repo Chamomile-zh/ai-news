@@ -3,7 +3,7 @@ feeds/*.opml
 
 # Dependencies
 node_modules/
-
+docs/
 dist/
 
 # IDE

@@ -12,6 +12,31 @@ export interface NewsItem {
   title_en: string | null
   title_zh: string | null
   title_bilingual: string
+  summary?: string | null
+}
+
+export type ArticleOrigin = 'static' | 'local-api' | 'jina-reader' | 'summary'
+
+export interface ArticleContent {
+  id: string
+  url: string
+  title: string | null
+  byline: string | null
+  excerpt: string | null
+  lead_image: string | null
+  paragraphs: string[]
+  word_count: number
+  fetched_at: string
+  status: 'ok' | 'partial' | 'failed'
+  error?: string | null
+  origin?: ArticleOrigin
+}
+
+export interface ArticlesPayload {
+  generated_at: string
+  total_articles: number
+  ok_count: number
+  articles: Record<string, ArticleContent>
 }
 
 export interface SiteStat {

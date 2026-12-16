@@ -14,6 +14,8 @@ import type {
   LatestPayload,
   ArchivePayload,
   StatusPayload,
+  ArticleContent,
+  ArticlesPayload,
 } from './types.js';
 import { utcNow, toISOString, parseISO } from './utils/date.js';
 import { normalizeUrl, getHost } from './utils/url.js';
@@ -22,6 +24,11 @@ import { makeItemId } from './utils/hash.js';
 import { createAllFetchers, runFetcher, fetchOpmlRss, fetchWaytoagiRecent7d } from './fetchers/index.js';
 import { isAiRelated, dedupeItemsByTitleUrl, normalizeAihubTodayRecords } from './filters/index.js';
 import { addBilingualFields, loadTitleZhCache, cacheToPojo } from './translate/index.js';
+import {
+  enrichArticleContents,
+  loadArticlesCache,
+  articlesCacheToPojo,
+} from './content/index.js';
 import { writeJson } from './output/index.js';
 
 function eventTime(record: ArchiveItem): Date | null {
@@ -85,6 +92,17 @@ async function loadTitleCache(path: string): Promise<Map<string, string>> {
   }
 }
 
+async function loadArticleCacheFile(path: string): Promise<Map<string, ArticleContent>> {
+  if (!existsSync(path)) return new Map();
+  try {
+    const content = await readFile(path, 'utf-8');
+    const data = JSON.parse(content);
+    return loadArticlesCache(data);
+  } catch {
+    return new Map();
+  }
+}
+
 async function main(): Promise<number> {
   const program = new Command();
 
@@ -95,6 +113,7 @@ async function main(): Promise<number> {
     .option('--window-hours <hours>', '24h window size', '24')
     .option('--archive-days <days>', 'Keep archive for N days', '20')
     .option('--translate-max-new <count>', 'Max new EN->ZH title translations per run', '80')
+    .option('--content-max-new <count>', 'Max new 24h article content extractions per run', '60')
     .option('--rss-opml <path>', 'Optional OPML file path to include RSS sources', CONFIG.rss.defaultOpmlPath)
     .option('--rss-max-feeds <count>', 'Optional max OPML RSS feeds to fetch (0 means all)', '0')
     .parse();
@@ -104,6 +123,7 @@ async function main(): Promise<number> {
   const windowHours = parseInt(opts.windowHours);
   const archiveDays = parseInt(opts.archiveDays);
   const translateMaxNew = parseInt(opts.translateMaxNew);
+  const contentMaxNew = parseInt(opts.contentMaxNew);
   const rssOpml = opts.rssOpml;
   const rssMaxFeeds = parseInt(opts.rssMaxFeeds);
 
@@ -115,6 +135,8 @@ async function main(): Promise<number> {
   const statusPath = join(outputDir, 'source-status.json');
   const waytoagiPath = join(outputDir, 'waytoagi-7d.json');
   const titleCachePath = join(outputDir, 'title-zh-cache.json');
+  const articles24hPath = join(outputDir, 'articles-24h.json');
+  const articlesCachePath = join(outputDir, 'articles-cache.json');
 
   const archive = await loadArchive(archivePath);
 
@@ -183,6 +205,8 @@ async function main(): Promise<number> {
 
     const itemId = makeItemId(raw.siteId, raw.source, title, url);
     const existing = archive.get(itemId);
+    const rawDesc =
+      typeof raw.meta?.description === 'string' ? raw.meta.description.trim() : '';
 
     if (!existing) {
       archive.set(itemId, {
@@ -195,6 +219,7 @@ async function main(): Promise<number> {
         published_at: toISOString(raw.publishedAt),
         first_seen_at: toISOString(now)!,
         last_seen_at: toISOString(now)!,
+        ...(rawDesc ? { summary: rawDesc } : {}),
       });
     } else {
       existing.site_id = raw.siteId;
@@ -204,6 +229,9 @@ async function main(): Promise<number> {
       existing.url = url;
       if (raw.publishedAt && !existing.published_at) {
         existing.published_at = toISOString(raw.publishedAt);
+      }
+      if (rawDesc && !existing.summary) {
+        existing.summary = rawDesc;
       }
       existing.last_seen_at = toISOString(now)!;
     }
@@ -395,6 +423,25 @@ async function main(): Promise<number> {
   };
 
   console.log('');
+  console.log('📖 Extracting 24h article contents...');
+  const articlesCache = await loadArticleCacheFile(articlesCachePath);
+  const {
+    articlesById,
+    cache: updatedArticlesCache,
+    stats: contentStats,
+  } = await enrichArticleContents(latest24hPayload.items, articlesCache, contentMaxNew, now);
+  console.log(
+    `  ✅ Articles ready: ${contentStats.ok} full, ${contentStats.partial} partial (cached: ${contentStats.cached}, fetched: ${contentStats.fetched})`
+  );
+
+  const articles24hPayload: ArticlesPayload = {
+    generated_at: toISOString(now)!,
+    total_articles: Object.keys(articlesById).length,
+    ok_count: contentStats.ok,
+    articles: articlesById,
+  };
+
+  console.log('');
   console.log('📚 Fetching WaytoAGI...');
   const waytoagiPayload = await fetchWaytoagiRecent7d(now);
   console.log(`  ✅ WaytoAGI: ${waytoagiPayload.count_7d} updates in last 7 days`);
@@ -407,6 +454,8 @@ async function main(): Promise<number> {
   await writeJson(statusPath, statusPayload);
   await writeJson(waytoagiPath, waytoagiPayload);
   await writeJson(titleCachePath, cacheToPojo(titleCache));
+  await writeJson(articles24hPath, articles24hPayload, true);
+  await writeJson(articlesCachePath, articlesCacheToPojo(updatedArticlesCache), true);
 
   console.log(`  ✅ ${latest24hPath} (${latest24hPayload.total_items} items)`);
   console.log(`  ✅ ${latest7dPath} (${latest7dPayload.total_items} items)`);
@@ -414,6 +463,7 @@ async function main(): Promise<number> {
   console.log(`  ✅ ${statusPath}`);
   console.log(`  ✅ ${waytoagiPath}`);
   console.log(`  ✅ ${titleCachePath} (${titleCache.size} entries)`);
+  console.log(`  ✅ ${articles24hPath} (${articles24hPayload.total_articles} articles)`);
   console.log('');
   console.log('🎉 Done!');
 

@@ -7,10 +7,12 @@ import { SourceModal } from './components/SourceModal'
 import { ReadingHistoryModal } from './components/ReadingHistoryModal'
 import { FavoritesModal } from './components/FavoritesModal'
 import { SwitchingOverlay } from './components/SwitchingOverlay'
+import { ArticleReaderDrawer } from './components/ArticleReaderDrawer'
 import { useTheme } from './hooks/useTheme'
 import { useNewsData } from './hooks/useNewsData'
 import { useVisitedLinks } from './hooks/useVisitedLinks'
 import { useFavorites } from './hooks/useFavorites'
+import { useArticleReader } from './hooks/useArticleReader'
 
 function App() {
   const { theme, toggleTheme } = useTheme()
@@ -19,6 +21,15 @@ function App() {
   const [showFavoritesModal, setShowFavoritesModal] = useState(false)
   const { visitedLinks, markAsVisited, clearAll } = useVisitedLinks()
   const { favorites, toggleFavorite, removeFavorite, clearAll: clearAllFavorites, isFavorite } = useFavorites()
+  const {
+    activeItem,
+    article,
+    loading: articleLoading,
+    error: articleError,
+    openArticle,
+    retryLiveExtract,
+    closeArticle,
+  } = useArticleReader()
 
   const {
     data,
@@ -90,6 +101,7 @@ function App() {
           onVisit={markAsVisited}
           isFavorite={isFavorite}
           onToggleFavorite={toggleFavorite}
+          onOpenArticle={openArticle}
         />
       </main>
       
@@ -122,6 +134,17 @@ function App() {
         favorites={favorites}
         onRemove={removeFavorite}
         onClearAll={clearAllFavorites}
+      />
+
+      <ArticleReaderDrawer
+        item={activeItem}
+        article={article}
+        loading={articleLoading}
+        error={articleError}
+        isFavorite={activeItem ? isFavorite(activeItem.url) : false}
+        onToggleFavorite={toggleFavorite}
+        onRetry={retryLiveExtract}
+        onClose={closeArticle}
       />
     </div>
   )
